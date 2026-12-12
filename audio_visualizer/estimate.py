@@ -1,8 +1,13 @@
 """基于当前 CPU 实测基准，预估视频生成耗时与文件大小。
 
-基准值来自本机 i7-8750H 实测（640×360、24fps、环形特效）：
+参考基准（640×360、24fps、环形特效）：
   渲染 9.82 ms/帧；MOV 4.51、WebM 19.29、H.264 6.76、遮罩双路 10.51 ms/帧。
-运行时会在后台重新测量渲染与编码速度，得到当前机器的 cpu_factor。
+运行时在后台重新测量渲染与编码速度，替换为本机实测值。
+
+耗时模型要点（经多轮端到端实测校正）：
+  - 频谱分析是独立成本，不随渲染基准放大；
+  - 多进程并行只加速渲染，且受 IPC/调度限制，实测效率约 0.12/进程；
+  - 编码耗时在测量时预热 ffmpeg 后再采样，避免冷启动高估。
 """
 from __future__ import annotations
 
@@ -145,20 +150,29 @@ def estimate(
                "webm" if fmt == "webm" else
                "mov" if fmt == "mov" else "mp4")
     encode_per = encode_ms.get(enc_key, REF_ENCODE_MS[enc_key]) * ratio ** 0.85
-    cpu_factor = max(0.1, render_ms / REF_RENDER_MS)
-    analysis = (0.4 + max(0.0, duration) * 0.02
-                * (int(bars) / 96) * (fft_size / 4096)) * cpu_factor
+    # 频谱分析是纯 numpy FFT，与渲染成本不同源，不随渲染基准放大。
+    # 实测：6 秒音频、96 柱、4096 FFT 约 0.1s，长音频近似线性。
+    analysis = (0.05 + max(0.0, duration) * 0.012
+                * (int(bars) / 96) * (fft_size / 4096))
 
     # 并行渲染折算：取得实际进程数（延迟导入避免循环依赖）。
     from .render import STATEFUL_MODES, resolve_workers
     n_workers = resolve_workers(workers)
     if mode in STATEFUL_MODES:
         n_workers = 1  # 跨帧状态效果始终单进程
-    # 实测 6 核机器：6 进程约 2.0-2.3x，8 进程不再提升；
-    # 用 0.62 的效率系数折减（IPC 开销 + 编码串行 + 调度开销），
-    # 即有效加速 ≈ 1 + (n-1)*0.20，上限约 2.4x。
-    render_parallel = 1.0 / (1.0 + (n_workers - 1) * 0.20) if n_workers > 1 else 1.0
-    seconds = analysis + frames * (render_per * render_parallel + encode_per) / 1000.0
+    # 实测（12 逻辑核机器，6 进程，640×360 circle）：
+    #   纯渲染加速约 1.6x，含编码的端到端加速约 1.47x。
+    # RGBA 帧在主进程与 worker 之间的 IPC 传输、worker 初始化、
+    # 编码串行共同限制了加速比。用实测效率系数 0.12 折减：
+    # 有效加速 ≈ 1 + (n-1)*0.12，6 进程约 1.6x，封顶 2.5x。
+    speedup = min(1.0 + (n_workers - 1) * 0.12, 2.5)
+    render_parallel = 1.0 / speedup
+    # 编码在渲染并行时可与 worker 计算部分重叠（流水线），
+    # 因此多进程下每帧编码有效成本略降；单进程无重叠。
+    encode_overlap = 0.85 if n_workers > 1 else 1.0
+    seconds = (analysis + frames
+               * (render_per * render_parallel + encode_per * encode_overlap)
+               / 1000.0)
 
     # 文件大小：CRF 编码器在高分辨率下每像素码率略降，ProRes 近似恒定
     complexity = (MODE_SIZE.get(mode, 1.0)
@@ -186,7 +200,7 @@ def _measure_render(repeats: int = 12) -> float:
     return (time.perf_counter() - started) / repeats * 1000.0
 
 
-def _measure_encode(repeats: int = 12) -> dict[str, float]:
+def _measure_encode(repeats: int = 48) -> dict[str, float]:
     img = Renderer(640, 360, "circle", "neon", 1.0).render(demo_features(96))
     result: dict[str, float] = {}
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
@@ -200,6 +214,10 @@ def _measure_encode(repeats: int = 12) -> dict[str, float]:
                 os.path.join(td, "t" + ext), 640, 360, 24, 8.0, kind,
                 background=bg,
             )
+            # ffmpeg 进程启动 + 编码器初始化是固定开销，先写入若干帧预热，
+            # 避免摊到测量的 few frames 上导致编码耗时被高估数倍。
+            for _ in range(6):
+                writer.write(img)
             started = time.perf_counter()
             for _ in range(repeats):
                 writer.write(img)
@@ -209,6 +227,8 @@ def _measure_encode(repeats: int = 12) -> dict[str, float]:
             os.path.join(td, "a.mp4"), os.path.join(td, "b.mp4"),
             640, 360, 24, 8.0, None, False, 20,
         )
+        for _ in range(6):
+            writer.write(img)
         started = time.perf_counter()
         for _ in range(repeats):
             writer.write(img)
