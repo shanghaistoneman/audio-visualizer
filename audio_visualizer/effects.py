@@ -21,6 +21,14 @@ MODES: dict[str, str] = {
     "waveform": "〰️ 波形脉冲",
     "tunnel": "🕳️ 能量隧道",
     "particles": "🎆 粒子爆破",
+    "kaleidoscope": "🔮 万花筒棱镜",
+    "nebula": "🌌 星云漩涡",
+    "lightning": "⚡ 雷霆电弧",
+    "radar": "📡 雷达扫描",
+    "helix": "🧬 双螺旋基因",
+    "terrain": "🏔️ 音浪地形",
+    "firework": "🎇 烟花绽放",
+    "blackhole": "🕳️ 黑洞引力",
 }
 
 THEMES: dict[str, str] = {
@@ -531,6 +539,336 @@ class Renderer:
         )
         self._soft_orb(cx, cy, self.s * (0.05 + 0.02 * f.pulse),
                        self.color(0.5, 1.0, 150, x=0.5))
+
+    # ------------------------------ 创意特效（无跨帧状态，兼容多进程） ------------------------------
+    @staticmethod
+    def _hash01(n: float) -> float:
+        """确定性伪随机：同一输入恒定输出，保证任意帧可独立渲染。"""
+        x = math.sin(n * 127.1 + 311.7) * 43758.5453
+        return x - math.floor(x)
+
+    def _draw_kaleidoscope(self, d: ImageDraw.ImageDraw, f: FrameFeatures) -> None:
+        """万花筒棱镜：镜像对称花瓣 + 多层旋转晶格，随节拍呼吸。"""
+        n = len(f.bars)
+        cx, cy = self.w / 2, self.h / 2
+        petals = 12
+        r0 = self.s * 0.055
+        r1 = self.s * 0.44
+        spin = self._time * 0.13
+        for layer in range(3):
+            phase = spin * (1 if layer % 2 == 0 else -0.7) + layer * math.pi / petals
+            shrink = 1.0 - layer * 0.09
+            for k in range(petals):
+                v = float(f.bars[int(k / petals * n) % n])
+                if v < 0.012:
+                    continue
+                a = 2 * math.pi * k / petals + phase
+                ca, sa = math.cos(a), math.sin(a)
+                # 花瓣：内点->外尖->内点，形成菱形棱镜瓣（基础长度提高，避免频谱偏低时挤成一团）
+                inner = r0 * shrink
+                tip = (r0 + (0.40 + 0.60 * v) * (r1 - r0)) * shrink
+                half = math.pi / petals * 0.95 * (0.65 + 0.35 * v)
+                pts = [
+                    (cx + math.cos(a - half) * inner, cy + math.sin(a - half) * inner),
+                    (cx + ca * tip, cy + sa * tip),
+                    (cx + math.cos(a + half) * inner, cy + math.sin(a + half) * inner),
+                ]
+                col = self.color(k / petals, v, x=0.5 + 0.5 * ca)
+                self._spokes_draw.polygon(pts, fill=self._dim(col, 0.72))
+                self._glow_polyline(
+                    d, pts + [pts[0]], self._dim(col, 0.62),
+                    width=max(1, int(self.s * 0.0016)), soft_scale=0.6, main_scale=0.65,
+                )
+        self._soft_ring(cx, cy, r0 * 0.92, self.color(0.5, f.bass, 80 + 80 * f.bass, x=0.5),
+                        width=max(2, int(self.s * 0.004)))
+        core = r0 * (1.2 + 0.7 * f.pulse)
+        self._soft_orb(cx, cy, core * 2.5, self.color(0.5, 1.0, 205, x=0.5), power=2.1, layer=self._core)
+
+    def _draw_nebula(self, d: ImageDraw.ImageDraw, f: FrameFeatures) -> None:
+        """星云漩涡：多条对数螺旋臂由频谱驱动的星尘汇聚，中心柔光核。"""
+        n = len(f.bars)
+        cx, cy = self.w / 2, self.h / 2
+        arms = 4
+        spin = self._time * 0.16
+        r0, r1 = self.s * 0.035, self.s * 0.45
+        per_arm = 60
+        for arm in range(arms):
+            base = 2 * math.pi * arm / arms + spin
+            # 螺旋臂主光带：让漩涡结构清晰可见，而非仅靠零散星尘
+            spine = []
+            for k in range(per_arm):
+                p = k / (per_arm - 1)
+                ang = base + p * 3.5
+                r = r0 + (r1 - r0) * p ** 0.78
+                spine.append((cx + math.cos(ang) * r, cy + math.sin(ang) * r))
+            for k in range(1, len(spine)):
+                p = k / (len(spine) - 1)
+                v = float(f.bars[int(p * n) % n])
+                col = self.color(p, v, 55 + 90 * v, x=0.5 + 0.5 * math.cos(base + p * 3.5))
+                self._spokes_draw.line([spine[k - 1], spine[k]], fill=col,
+                                       width=max(1, int(self.s * (0.0035 - 0.002 * p))))
+            for k in range(per_arm):
+                p = k / (per_arm - 1)
+                v = float(f.bars[int(p * n) % n])
+                if v < 0.02:
+                    continue
+                ang = base + p * 3.5
+                r = r0 + (r1 - r0) * p ** 0.78
+                x, y = cx + math.cos(ang) * r, cy + math.sin(ang) * r
+                size = self.s * (0.015 - 0.009 * p) * (0.6 + 0.9 * v) * (1 + 0.3 * f.pulse)
+                col = self.color(p, v, x=0.5 + 0.5 * math.cos(ang))
+                self._soft_orb(x, y, size * 2.0, self._dim(col, 0.70), power=1.6)
+                self._soft_orb(x, y, size * 0.95, self._dim(col, 1.0), power=1.8, layer=self._core)
+        core = self.s * 0.055 * (1 + 0.5 * f.pulse)
+        self._soft_orb(cx, cy, core * 2.8, self.color(0.5, 1.0, 220, x=0.5), power=2.0, layer=self._core)
+
+    def _draw_lightning(self, d: ImageDraw.ImageDraw, f: FrameFeatures) -> None:
+        """雷霆电弧：高压电弧分形锯齿 + 分叉，节拍触发迸发。"""
+        cx, cy = self.w / 2, self.h / 2
+        n = len(f.bars)
+        bolts = 11
+        seed = math.floor(self._time * 14)  # 每 ~1/14 秒换一组形态
+        core_r = self.s * 0.035 * (1 + 0.5 * f.pulse)
+        for b in range(bolts):
+            v = float(f.bars[int((b + 0.5) / bolts * n) % n])
+            if v < 0.02:
+                continue
+            ang = 2 * math.pi * b / bolts + seed * 0.017
+            reach = (0.30 + 0.22 * v) * self.s
+            pts = self._bolt_path(cx, cy, ang, core_r, reach, seed * 131 + b * 17)
+            col = self.color(b / bolts, v, x=0.5 + 0.5 * math.cos(ang))
+            self._glow_polyline(
+                d, pts, self._dim(col, 200), width=max(2, int(self.s * 0.0032)),
+                soft_scale=1.0, main_scale=0.72, soft_width=max(3, int(self.s * 0.0055)),
+            )
+            if v > 0.3:
+                idx = int(0.55 * (len(pts) - 1))
+                bx, by = pts[idx]
+                a2 = ang + (self._hash01(seed * 3 + b * 31) - 0.5) * 1.5
+                sub = self._bolt_path(bx, by, a2, 0, reach * 0.34, seed * 7 + b * 101)
+                self._glow_polyline(d, sub, self._dim(col, 110), width=1,
+                                    soft_scale=0.8, main_scale=0.6)
+        self._soft_orb(cx, cy, core_r * 3.2, self.color(0.5, f.level, 200, x=0.5), power=1.9, layer=self._core)
+        self._soft_orb(cx, cy, core_r * 1.6, self.color(0.5, 1.0, 230, x=0.5), power=2.2, layer=self._core)
+
+    def _bolt_path(self, x0: float, y0: float, ang: float, r0: float,
+                   length: float, seed: float) -> list[tuple[float, float]]:
+        """中点位移生成分形锯齿闪电路径（确定性）。"""
+        segs = 12
+        pts: list[tuple[float, float]] = []
+        ca, sa = math.cos(ang), math.sin(ang)
+        px, py = -sa, ca
+        for k in range(segs + 1):
+            t = k / segs
+            r = r0 + length * t
+            env = math.sin(math.pi * t)
+            jitter = (self._hash01(seed + k * 13.7) - 0.5) * length * 0.26 * env
+            pts.append((x0 + ca * r + px * jitter, y0 + sa * r + py * jitter))
+        return pts
+
+    def _draw_radar(self, d: ImageDraw.ImageDraw, f: FrameFeatures) -> None:
+        """雷达扫描：旋转扫描扇形拖尾 + 同心刻度 + 频谱回波光点。"""
+        n = len(f.bars)
+        cx, cy = self.w / 2, self.h / 2
+        r_max = self.s * 0.42
+        for ring in range(1, 5):
+            r = r_max * ring / 4
+            self._soft_ring(cx, cy, r, self.color(ring / 5, f.level, 16 + 12 * f.level, x=0.5),
+                            width=max(1, int(self.s * 0.0018)))
+        sweep = self._time * 1.1
+        trail = 0.9
+        steps = 30
+        for k in range(steps):
+            t = k / (steps - 1)
+            ang = sweep - trail * (1 - t)
+            fade = t ** 2.2
+            self._spokes_draw.line(
+                [(cx, cy), (cx + math.cos(ang) * r_max, cy + math.sin(ang) * r_max)],
+                fill=self.color(0.5, f.level, int(52 * fade), x=0.5),
+                width=max(1, int(self.s * 0.0035)),
+            )
+        ca, sa = math.cos(sweep), math.sin(sweep)
+        self._glow_line(
+            d, [(cx, cy), (cx + ca * r_max, cy + sa * r_max)],
+            self.color(0.5, 1.0, 160, x=0.5), width=max(2, int(self.s * 0.0028)),
+            soft_scale=0.9, main_scale=0.7,
+        )
+        for i in range(0, n):
+            v = float(f.bars[i])
+            if v < 0.09:
+                continue
+            p = i / n
+            ang = 2 * math.pi * p - math.pi / 2
+            r = r_max * (0.18 + 0.78 * v)
+            x, y = cx + math.cos(ang) * r, cy + math.sin(ang) * r
+            diff = (sweep - ang) % (2 * math.pi)
+            glow = math.exp(-diff * 2.0)
+            size = self.s * 0.005 * (0.5 + v)
+            col = self.color(p, v, x=0.5 + 0.5 * math.cos(ang))
+            self._soft_orb(x, y, size * (1.3 + glow * 2.2), self._dim(col, 0.35 + 0.65 * glow),
+                           power=1.7, layer=self._core)
+        self._soft_orb(cx, cy, self.s * 0.022 * 2, self.color(0.5, 1.0, 170, x=0.5),
+                       power=2.0, layer=self._core)
+
+    def _draw_helix(self, d: ImageDraw.ImageDraw, f: FrameFeatures) -> None:
+        """双螺旋基因：双链正弦交织 + 碱基横档，频谱驱动振幅。"""
+        n = len(f.bars)
+        cx = self.w / 2
+        amp = self.s * 0.17
+        phase = self._time * 1.4
+        steps = 130
+        y0, y1 = self.h * 0.06, self.h * 0.94
+        pts_a: list[tuple[float, float, float, float]] = []
+        pts_b: list[tuple[float, float, float, float]] = []
+        for k in range(steps + 1):
+            t = k / steps
+            v = float(f.bars[int(t * n) % n])
+            y = y0 + (y1 - y0) * t
+            a = phase + t * math.pi * 6
+            dx = amp * (0.35 + 0.65 * v) * math.sin(a)
+            za = math.cos(a)
+            pts_a.append((cx + dx, y, za, v))
+            pts_b.append((cx - dx, y, -za, v))
+        for k in range(0, steps + 1, 4):
+            xa, ya, za, va = pts_a[k]
+            xb, yb, zb, vb = pts_b[k]
+            p = k / steps
+            front = max(za, zb)
+            col = self.color(p, max(va, vb), x=0.5 + (xa - xb) / (2 * self.w) + 0.5)
+            self._glow_line(d, [(xa, ya), (xb, yb)], self._dim(col, 85 + 65 * front),
+                            width=max(1, int(self.s * 0.002)), soft_scale=0.7, main_scale=0.6)
+        for pts, shift in ((pts_a, 0.18), (pts_b, 0.82)):
+            line = [(x, y) for x, y, _, _ in pts]
+            col = self.color(shift, max(0.4, f.level), x=shift)
+            self._glow_polyline(d, line, col, width=max(2, int(self.s * 0.003)),
+                                soft_scale=0.85, main_scale=0.62)
+            for k in range(0, steps + 1, 11):
+                x, y, z, v = pts[k]
+                self._soft_orb(x, y, self.s * 0.010 * (0.5 + v),
+                               self._dim(col, 0.55 + 0.32 * (z + 1) / 2), power=1.6, layer=self._core)
+
+    def _draw_terrain(self, d: ImageDraw.ImageDraw, f: FrameFeatures) -> None:
+        """音浪地形：伪 3D 透视网格山脉，频谱作为山脊向观众涌来。"""
+        n = len(f.bars)
+        cx = self.w / 2
+        rows = 22
+        flow = (self._time * 0.45) % 1.0
+        horizon = self.h * 0.30
+        for j in range(rows):
+            t = (j + flow) / rows
+            depth = t ** 1.55
+            ybase = horizon + depth * (self.h * 0.68)
+            amp = self.h * 0.17 * (0.22 + depth)
+            pts = []
+            for k in range(n):
+                v = float(f.bars[k])
+                x = cx + (k / (n - 1) - 0.5) * self.w * (0.62 + 0.38 * depth)
+                pts.append((x, ybase - v * amp))
+            col = self.color(0.5, 0.38 + 0.5 * depth, int(95 + 130 * depth), x=0.5)
+            self._glow_polyline(d, pts, col, width=max(1, int(self.s * 0.0019 * (0.6 + depth))),
+                                soft_scale=0.85, main_scale=0.72)
+        for k in range(0, n, max(1, n // 16)):
+            p = k / n
+            pts = []
+            for j in range(rows):
+                t = (j + flow) / rows
+                depth = t ** 1.55
+                ybase = horizon + depth * (self.h * 0.68)
+                amp = self.h * 0.17 * (0.22 + depth)
+                v = float(f.bars[k])
+                x = cx + (p - 0.5) * self.w * (0.62 + 0.38 * depth)
+                pts.append((x, ybase - v * amp))
+            self._glow_polyline(d, pts, self.color(p, f.mid, 70, x=p), width=1,
+                                soft_scale=0.7, main_scale=0.7)
+
+    def _draw_firework(self, d: ImageDraw.ImageDraw, f: FrameFeatures) -> None:
+        """烟花绽放：多组确定性生命周期的放射粒子，重力拖尾 + 节拍迸发。"""
+        n = len(f.bars)
+        cx, cy = self.w / 2, self.h / 2
+        bursts = 4
+        cycle = 2.4
+        for b in range(bursts):
+            age = (self._time - b * cycle / bursts) % cycle
+            life = age / cycle
+            v = float(f.bars[int((b + 0.8) / bursts * n) % n])
+            if v < 0.015:
+                continue
+            ox = cx + (self._hash01(b * 17.3) - 0.5) * self.w * 0.46
+            oy = cy + (self._hash01(b * 41.7) - 0.5) * self.h * 0.40
+            radius = self.s * (0.11 + 0.36 * v) * (1 - life) ** 0.55
+            particles = 56
+            for k in range(particles):
+                a = 2 * math.pi * k / particles + self._hash01(b * 7 + k) * 0.20
+                spread = 0.72 + 0.42 * self._hash01(b * 100 + k * 3.3)
+                px = ox + math.cos(a) * radius * spread
+                py = oy + math.sin(a) * radius * spread + life * life * self.s * 0.06
+                p = k / particles
+                col = self.color((p + b / bursts) % 1.0, v, x=0.5 + 0.5 * math.cos(a))
+                alpha = 0.8 * (1 - 0.5 * life)
+                size = self.s * 0.0065 * (0.7 + v) * (1 - life * 0.35)
+                # 放射拖尾：从爆心到粒子，越接近爆心越淡
+                if k % 2 == 0:
+                    self._spokes_draw.line(
+                        [(ox + math.cos(a) * radius * 0.28, oy + math.sin(a) * radius * 0.28),
+                         (px, py)],
+                        fill=self._dim(col, 95 * alpha), width=1)
+                # 主层直接画亮核粒子，柔光晕进 halo，避免整体过暗
+                d.ellipse([px - size, py - size, px + size, py + size],
+                          fill=self._dim(col, 245 * alpha))
+                self._soft_orb(px, py, size * 2.2, self._dim(col, 175 * alpha), power=1.6)
+            if life < 0.2:
+                flash = 1 - life / 0.2
+                self._soft_orb(ox, oy, self.s * 0.06 * flash,
+                               self.color(b / bursts, 1.0, 240 * flash, x=0.5),
+                               power=2.0, layer=self._core)
+            # 爆裂瞬间的放射光线
+            if life < 0.3:
+                for k in range(0, particles, 3):
+                    a = 2 * math.pi * k / particles
+                    col = self.color(k / particles, v, x=0.5 + 0.5 * math.cos(a))
+                    self._spokes_draw.line(
+                        [(ox, oy), (ox + math.cos(a) * radius * 0.9, oy + math.sin(a) * radius * 0.9)],
+                        fill=self._dim(col, 110 * (1 - life / 0.3)), width=1)
+
+    def _draw_blackhole(self, d: ImageDraw.ImageDraw, f: FrameFeatures) -> None:
+        """黑洞引力：暗色事件视界 + 高速吸积盘 + 螺旋落入光流 + 引力透镜光晕。"""
+        cx, cy = self.w / 2, self.h / 2
+        horizon = self.s * 0.072 * (1 + 0.12 * f.pulse)
+        tilt = 0.36
+        spin = self._time * 0.85
+        # 引力透镜外晕
+        self._soft_orb(cx, cy, horizon * 3.8, self.color(0.5, f.level, 95, x=0.5),
+                       power=2.4, layer=self._halo)
+        # 吸积盘：多层椭圆渐变环
+        for ring in range(18):
+            p = ring / 17
+            r = horizon * (1.4 + 2.7 * p)
+            v = float(f.bars[int(p * len(f.bars)) % len(f.bars)])
+            if v < 0.015:
+                continue
+            col = self.color(p, v, 65 + 115 * v, x=0.5)
+            box = [cx - r, cy - r * tilt, cx + r, cy + r * tilt]
+            self._halo_draw.ellipse(box, outline=self._dim(col, 0.5),
+                                    width=max(2, int(self.s * 0.005)))
+            d.ellipse(box, outline=self._dim(col, 0.4), width=max(1, int(self.s * 0.0018)))
+        # 螺旋落入光流
+        for arm in range(3):
+            phase = 2 * math.pi * arm / 3 + spin
+            pts = []
+            for k in range(46):
+                t = k / 45
+                r = horizon * (3.9 - 2.5 * t)
+                a = phase + t * 4.2
+                pts.append((cx + math.cos(a) * r, cy + math.sin(a) * r * tilt))
+            self._glow_polyline(d, pts, self.color(arm / 3, f.mid, x=arm / 3),
+                                width=max(1, int(self.s * 0.0018)),
+                                soft_scale=0.75, main_scale=0.55)
+        # 事件视界：暗核（画到主层之上，遮住中心）
+        d.ellipse([cx - horizon, cy - horizon, cx + horizon, cy + horizon],
+                  fill=(2, 2, 6, 235))
+        self._soft_ring(cx, cy, horizon * 1.08,
+                        self.color(0.5, f.bass, 130 + 70 * f.bass, x=0.5),
+                        width=max(2, int(self.s * 0.0045)))
 
     def _draw_particles(self, d: ImageDraw.ImageDraw, f: FrameFeatures) -> None:
         cx, cy = self.w / 2, self.h / 2

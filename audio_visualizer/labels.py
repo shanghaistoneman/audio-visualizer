@@ -23,6 +23,14 @@ _MODE_IMPACT: dict[str, str] = {
     "waveform": "文件小、耗时短",
     "tunnel": "文件中等、耗时中等",
     "particles": "文件大、耗时长",
+    "kaleidoscope": "文件较大、耗时较长",
+    "nebula": "文件大、耗时长",
+    "lightning": "文件较大、耗时中等",
+    "radar": "文件中等、耗时中等",
+    "helix": "文件较大、耗时较长",
+    "terrain": "文件较大、耗时较长",
+    "firework": "文件大、耗时长",
+    "blackhole": "文件较大、耗时较长",
 }
 
 MODE_OPTIONS: list[str] = [

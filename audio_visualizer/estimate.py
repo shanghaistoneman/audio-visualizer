@@ -36,10 +36,16 @@ BPF: dict[str, float] = {
 MODE_RENDER = {
     "bottom": 0.55, "mirror": 0.75, "circle": 1.00, "dual_ring": 1.15,
     "spiral": 1.30, "waveform": 0.65, "tunnel": 0.90, "particles": 1.50,
+    "kaleidoscope": 1.35, "nebula": 1.55, "lightning": 1.20,
+    "radar": 1.15, "helix": 1.30, "terrain": 1.25,
+    "firework": 1.50, "blackhole": 1.30,
 }
 MODE_SIZE = {
     "bottom": 0.75, "mirror": 0.90, "circle": 1.00, "dual_ring": 1.12,
     "spiral": 1.08, "waveform": 0.85, "tunnel": 1.00, "particles": 1.25,
+    "kaleidoscope": 1.18, "nebula": 1.25, "lightning": 1.14,
+    "radar": 1.12, "helix": 1.16, "terrain": 1.15,
+    "firework": 1.24, "blackhole": 1.18,
 }
 GLOW_RENDER = {0.0: 0.55, 0.5: 0.95, 1.0: 1.00, 1.5: 1.02, 2.0: 1.04}
 GLOW_SIZE = {0.0: 0.85, 0.5: 0.93, 1.0: 1.00, 1.5: 1.07, 2.0: 1.14}
